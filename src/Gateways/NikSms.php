@@ -3,36 +3,43 @@
 namespace Ijeyg\Larapayamak\Gateways;
 
 use Ijeyg\Larapayamak\Contracts\AbstractSmsProvider;
-use Ijeyg\Larapayamak\Services\HttpClientService;
-use Illuminate\Http\JsonResponse;
-use Symfony\Component\HttpFoundation\Response;
+use Ijeyg\Larapayamak\SmsResult;
 
 class NikSms extends AbstractSmsProvider
 {
-    private mixed $username;
+    use HandlesSmsRequests;
 
-    private mixed $line;
+    private string $username;
 
-    private mixed $password;
+    private string $line;
 
-    private string $baseUrl = 'http://niksms.com/fa/PublicApi/';
+    private string $password;
 
+    private string $baseUrl = 'https://niksms.com/fa/PublicApi/';
+
+    /**
+     * @param  string|int|null  $username
+     * @param  string|int|null  $line
+     * @param  string|int|null  $password
+     */
     public function __construct($username, $line, $password)
     {
-        parent::setHttpClient(new HttpClientService);
-        $this->username = $username;
-        $this->line = $line;
-        $this->password = $password;
+        $this->username = (string) $username;
+        $this->line = (string) $line;
+        $this->password = (string) $password;
     }
 
-    public function sendSimpleMessage($phoneNumber, $message): JsonResponse
+    protected function sendText($numbers, string $message): SmsResult
     {
+        if (! $this->filledValues([$this->username, $this->password, $this->line])) {
+            return SmsResult::failure('Missing NikSms credentials or sender line.');
+        }
         try {
-            $response = $this->httpClientService->connectViaPost($this->baseUrl.'GroupSms', [
+            $response = $this->httpClient()->connectViaPost($this->baseUrl.'GroupSms', [
                 'username' => $this->username,
                 'password' => $this->password,
                 'message' => $message,
-                'numbers' => $phoneNumber,
+                'numbers' => (array) $numbers,
                 'senderNumber' => $this->line,
                 'sendOn' => null,
                 'yourMessageIds' => null,
@@ -40,31 +47,42 @@ class NikSms extends AbstractSmsProvider
             ], [
                 'Accept' => 'application/json',
             ]);
-            if ($response['status'] !== 'ok') {
-                return response()->json([
-                    'success' => false,
-                    'message' => $response['error'],
-                ], status: Response::HTTP_BAD_REQUEST);
-            }
-
-            return response()->json([
-                'success' => true,
-            ], status: Response::HTTP_OK);
-
         } catch (\Exception $exception) {
-            return response()->json([
-                'success' => false,
-                'message' => $exception->getMessage(),
-            ], status: Response::HTTP_INTERNAL_SERVER_ERROR);
+            return SmsResult::transportFailure($exception);
         }
+
+        $status = $response['Status'] ?? $response['status'] ?? null;
+        $warnings = $response['WarningMessages'] ?? null;
+        if (! in_array($status, [1, '1', 'Successful', 'ok', 13, '13', 'Warning'], true)) {
+            return SmsResult::failure($response['error'] ?? $warnings);
+        }
+
+        $extra = $warnings ? ['warnings' => $warnings] : [];
+        if (isset($response['Id'])) {
+            $extra['batch_id'] = $response['Id'];
+        }
+
+        return SmsResult::success($response['NikIds'] ?? $response['messageIds'] ?? $response['messageId'] ?? [], $extra);
     }
 
-    public function sendPatternMessage($phoneNumber, $pattern, $parameters): JsonResponse
+    protected function sendTemplate(string $phoneNumber, $pattern, array $parameters): SmsResult
     {
-        return response()->json([
-            'success' => false,
-            'message' => 'This Method is not implemented yet.',
-        ], status: Response::HTTP_BAD_REQUEST);
+        // GroupSms accepts text. Only render templates explicitly defined by the application.
+        $patterns = config('larapayamak.gateways.niksms.patterns', []);
+        $template = $patterns[(string) $pattern] ?? null;
+        if (! is_string($template) || trim($template) === '') {
+            return SmsResult::failure('Unknown NikSms local pattern.');
+        }
 
+        preg_match_all('/\{([a-zA-Z0-9_]+)\}/', $template, $matches);
+        $replacements = [];
+        foreach ($matches[1] as $name) {
+            if (! array_key_exists($name, $parameters)) {
+                return SmsResult::failure('Missing NikSms pattern parameter.');
+            }
+            $replacements['{'.$name.'}'] = (string) $parameters[$name];
+        }
+
+        return $this->sendText([$phoneNumber], strtr($template, $replacements));
     }
 }

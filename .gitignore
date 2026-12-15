@@ -1,4 +1,6 @@
 .idea
+.DS_Store
+/config/farazsms-test.env
 .phpunit.cache
 build
 composer.lock

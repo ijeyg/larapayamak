@@ -15,6 +15,9 @@
     cacheDirectory=".phpunit.cache"
     backupStaticProperties="false"
 >
+    <php>
+        <env name="SMS_GATEWAY" value="smsir" force="true"/>
+    </php>
     <testsuites>
         <testsuite name="ijeyg Test Suite">
             <directory>tests</directory>

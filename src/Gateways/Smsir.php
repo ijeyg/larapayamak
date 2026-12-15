@@ -4,93 +4,86 @@ namespace Ijeyg\Larapayamak\Gateways;
 
 use Exception;
 use Ijeyg\Larapayamak\Contracts\AbstractSmsProvider;
-use Ijeyg\Larapayamak\Services\HttpClientService;
-use Illuminate\Http\JsonResponse;
-use Symfony\Component\HttpFoundation\Response;
+use Ijeyg\Larapayamak\SmsResult;
 
 class Smsir extends AbstractSmsProvider
 {
-    private mixed $username;
+    use HandlesSmsRequests;
 
-    private mixed $line;
+    private string $line;
 
-    private mixed $token;
+    private string $token;
 
     private string $baseUrl = 'https://api.sms.ir/v1/';
 
+    /**
+     * @param  string|int|null  $username
+     * @param  string|int|null  $line
+     * @param  string|int|null  $token
+     */
+    // @phpstan-ignore constructor.unusedParameter (Keep $username for callers using named arguments.)
     public function __construct($username, $line, $token)
     {
-        parent::setHttpClient(new HttpClientService);
-        $this->username = $username;
-        $this->line = $line;
-        $this->token = $token;
+        $this->line = (string) $line;
+        $this->token = (string) $token;
     }
 
-    public function sendSimpleMessage($phoneNumber, $message): JsonResponse
+    protected function sendText($numbers, string $message): SmsResult
     {
+        if (! ctype_digit($this->line) || (int) $this->line <= 0) {
+            return SmsResult::failure('Invalid SMS recipients, message or sender line.');
+        }
+
+        return $this->send('bulk', [
+            'lineNumber' => (int) $this->line,
+            'mobiles' => (array) $numbers,
+            'messageText' => $message,
+        ]);
+    }
+
+    protected function sendTemplate(string $phoneNumber, $pattern, array $parameters): SmsResult
+    {
+        if ($parameters === []) {
+            return SmsResult::failure('Invalid SMS recipient, pattern or parameters.');
+        }
+
+        return $this->send('verify', [
+            'Parameters' => $this->setParameters($parameters),
+            'Mobile' => $phoneNumber,
+            'TemplateId' => $pattern,
+        ]);
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function send(string $endpoint, array $payload): SmsResult
+    {
+        if (! $this->filledValues([$this->token])) {
+            return SmsResult::failure('Configure SMSIR_TOKEN.');
+        }
+
         try {
-            $response = $this->httpClientService->connectViaGet($this->baseUrl.'send', [
-                'password' => $this->token,
-                'username' => $this->username,
-                'line' => $this->line,
-                'mobile' => $phoneNumber,
-                'text' => $message,
-            ], [
+            $response = $this->httpClient()->connectViaPost($this->baseUrl.'send/'.$endpoint, $payload, [
                 'Accept' => 'application/json',
                 'X-API-KEY' => $this->token,
             ]);
-            if ($response['status'] !== 1) {
-                return response()->json([
-                    'success' => false,
-                    'message' => $response['message'],
-                ], status: Response::HTTP_BAD_REQUEST);
-            }
-
-            return response()->json([
-                'success' => true,
-            ], status: Response::HTTP_OK);
-
         } catch (Exception $exception) {
-            return response()->json([
-                'success' => false,
-                'message' => $exception->getMessage(),
-            ], status: Response::HTTP_INTERNAL_SERVER_ERROR);
+            return SmsResult::transportFailure($exception);
         }
+
+        if (($response['status'] ?? null) !== 1) {
+            return SmsResult::failure($response['message'] ?? null);
+        }
+
+        return SmsResult::success($response['data']['messageIds'] ?? $response['data']['messageId'] ?? []);
     }
 
-    public function sendPatternMessage($phoneNumber, $pattern, $parameters): JsonResponse
-    {
-        try {
-            $response = $this->httpClientService->connectViaPost($this->baseUrl.'send/verify', [
-                'Parameters' => $this->setParameters($parameters),
-                'Mobile' => $phoneNumber,
-                'TemplateId' => $pattern,
-            ], [
-                'Accept' => 'application/json',
-                'X-API-KEY' => $this->token,
-            ]);
-            if ($response['status'] !== 1) {
-                return response()->json([
-                    'success' => false,
-                    'message' => $response['message'],
-                ], status: Response::HTTP_BAD_REQUEST);
-            }
-
-            return response()->json([
-                'success' => true,
-            ], status: Response::HTTP_OK);
-
-        } catch (Exception $exception) {
-            return response()->json([
-                'success' => false,
-                'message' => $exception->getMessage(),
-            ], status: Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
-    }
-
+    /**
+     * @param  array<array-key, string|int|float>  $parameters
+     * @return list<array{Name: string|int, Value: string|int|float}>
+     */
     private function setParameters(array $parameters): array
     {
-        $array = null;
+        $array = [];
         foreach ($parameters as $key => $value) {
             $array[] = ['Name' => $key, 'Value' => $value];
         }

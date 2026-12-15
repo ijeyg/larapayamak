@@ -3,103 +3,93 @@
 namespace Ijeyg\Larapayamak\Gateways;
 
 use Ijeyg\Larapayamak\Contracts\AbstractSmsProvider;
-use Ijeyg\Larapayamak\Services\HttpClientService;
-use Illuminate\Http\JsonResponse;
-use Symfony\Component\HttpFoundation\Response;
+use Ijeyg\Larapayamak\SmsResult;
+use Illuminate\Support\Arr;
 
 class FarazSms extends AbstractSmsProvider
 {
-    private mixed $username;
+    use HandlesSmsRequests;
 
-    private mixed $password;
+    private const BASE_URL = 'https://api.iranpayamak.com/ws/v1/sms/';
 
-    private mixed $from;
+    private string $apiKey;
 
-    private string $baseUrl = 'https://ippanel.com/';
-
-    public function __construct($username, $password, $from)
-    {
-        parent::setHttpClient(new HttpClientService);
-        $this->username = $username;
-        $this->password = $password;
-        $this->from = $from;
-    }
+    private string $line;
 
     /**
-     * @param  array|string  $phoneNumber
-     * @param  string  $message
+     * @param  string|int|null  $apiKey
+     * @param  string|int|null  $line
+     * @param  string|int|null  $legacy
      */
-    public function sendSimpleMessage($phoneNumber, $message): JsonResponse
+    public function __construct($apiKey = '', $line = '', ...$legacy)
     {
-        try {
-            $recipients = is_array($phoneNumber) ? $phoneNumber : [$phoneNumber];
-
-            $response = $this->httpClientService->connectViaPost($this->baseUrl.'services.jspd', [
-                'uname' => $this->username,
-                'pass' => $this->password,
-                'from' => $this->from,
-                'message' => $message,
-                'to' => json_encode($recipients),
-                'op' => 'send',
-            ], [
-                'Accept' => 'application/json',
-            ]);
-
-            if (! is_array($response) || $response[0] !== 'OK') {
-                return response()->json([
-                    'success' => false,
-                    'message' => $response[1] ?? 'There is an error while processing your request',
-                ], status: Response::HTTP_BAD_REQUEST);
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => $response[1],
-            ], status: Response::HTTP_OK);
-
-        } catch (\Exception $exception) {
-            return response()->json([
-                'success' => false,
-                'message' => $exception->getMessage(),
-            ], status: Response::HTTP_INTERNAL_SERVER_ERROR);
+        // Legacy calls pass (username, password, from), positionally or by name.
+        if ($legacy !== []) {
+            $apiKey = config('larapayamak.gateways.farazsms.api_key', '');
+            $line = $legacy['from'] ?? $legacy[0] ?? '';
         }
+
+        $this->apiKey = trim((string) $apiKey);
+        $this->line = trim((string) $line);
     }
 
-    /**
-     * @param  string  $phoneNumber
-     * @param  string  $pattern
-     * @param  array  $parameters
-     */
-    public function sendPatternMessage($phoneNumber, $pattern, $parameters): JsonResponse
+    protected function sendText($numbers, string $message): SmsResult
     {
+        return $this->send('simple', [
+            'text' => $message,
+            'recipients' => (array) $numbers,
+        ]);
+    }
+
+    protected function sendTemplate(string $phoneNumber, $pattern, array $parameters): SmsResult
+    {
+        return $this->send('pattern', [
+            'code' => (string) $pattern,
+            'recipient' => $phoneNumber,
+            'attributes' => (object) $parameters,
+        ]);
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function send(string $endpoint, array $payload): SmsResult
+    {
+        if ($this->apiKey === '' || $this->line === '') {
+            return SmsResult::failure('Configure FARAZSMS_API_KEY and FARAZSMS_LINE in the farazsms gateway.');
+        }
+
         try {
-            $response = $this->httpClientService->connectViaPost($this->baseUrl.'patterns/pattern', [
-                'username' => $this->username,
-                'password' => $this->password,
-                'from' => $this->from,
-                'to' => [$phoneNumber],
-                'input_data' => $parameters,
-                'pattern_code' => $pattern,
+            $response = $this->httpClient()->connectViaPost(self::BASE_URL.$endpoint, $payload + [
+                'line_number' => $this->line,
+                'number_format' => 'english',
             ], [
+                'Api-Key' => $this->apiKey,
                 'Accept' => 'application/json',
+                'Content-Type' => 'application/json',
             ]);
 
-            if (! isset($response['status']) || $response['status'] !== 'OK') {
-                return response()->json([
-                    'success' => false,
-                    'message' => $response['message'] ?? 'There is an error while processing your request',
-                ], status: Response::HTTP_BAD_REQUEST);
+            $message = $response['message'] ?? $response['messages'] ?? null;
+            if (is_array($message)) {
+                $message = implode(' ', Arr::flatten($message));
             }
 
-            return response()->json([
-                'success' => true,
-            ], status: Response::HTTP_OK);
+            if (($response['status'] ?? null) !== 'success') {
+                return SmsResult::failure($message);
+            }
 
+            $result = [];
+            if ($endpoint === 'simple') {
+                $result['message'] = $message ?: 'Message accepted';
+            }
+            if (! empty($response['warnings'])) {
+                $result['warnings'] = $response['warnings'];
+            }
+
+            $data = $response['data'] ?? null;
+            $id = is_array($data) ? ($data['id'] ?? null) : $data;
+
+            return SmsResult::success($id, $result);
         } catch (\Exception $exception) {
-            return response()->json([
-                'success' => false,
-                'message' => $exception->getMessage(),
-            ], status: Response::HTTP_INTERNAL_SERVER_ERROR);
+            return SmsResult::transportFailure($exception);
         }
     }
 }

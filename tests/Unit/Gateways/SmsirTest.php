@@ -5,147 +5,101 @@ namespace Ijeyg\Larapayamak\Tests\Unit\Gateways;
 use Ijeyg\Larapayamak\Gateways\Smsir;
 use Ijeyg\Larapayamak\Services\HttpClientService;
 use Ijeyg\Larapayamak\Tests\TestCase;
-use Mockery;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 
 class SmsirTest extends TestCase
 {
-    public function getEnvironmentSetUp($app)
+    public function test_sends_a_simple_message_successfully(): void
     {
-        // Correct configuration
-        $app['config']->set('larapayamak', [
-            'default' => 'farapayamak',
-            'gateways' => [
-                'smsir' => [
-                    'username' => '',
-                    'token' => '',
-                    'line' => '',
-                ],
-            ],
-        ]);
-    }
+        $mockHttpClient = $this->createMock(HttpClientService::class);
+        $mockHttpClient->expects($this->once())->method('connectViaPost')
+            ->willReturn(['status' => 1]);
 
-    protected function tearDown(): void
-    {
-        Mockery::close(); // Ensure Mockery resources are properly released after each test
-    }
-
-    /**
-     * @test
-     */
-    public function it_sends_a_simple_message_successfully()
-    {
-        // Arrange
-        $mockHttpClient = Mockery::mock(HttpClientService::class);
-        $mockHttpClient->shouldReceive('connectViaGet')
-            ->once()
-            ->andReturn(['status' => 1]); // Simulate a successful response
-
-        $smsir = new Smsir('test_username', 'test_line', 'test_token');
+        $smsir = new Smsir('test_username', '30001234', 'test_token');
         $smsir->setHttpClient($mockHttpClient);
 
-        // Act
         $response = $smsir->sendSimpleMessage('1234567890', 'Test message');
-        $responseData = json_decode($response->getContent(), true);
+        $responseData = $response->getData(true);
 
-        // Assert
-        $this->assertJson($response->getContent());
+        $this->assertJson($this->responseBody($response));
         $this->assertTrue($responseData['success']);
-        $this->assertEquals(200, $response->status());
+        $this->assertSame(200, $response->status());
     }
 
-    /**
-     * @test
-     */
-    public function it_fails_to_send_a_simple_message()
+    public function test_fails_to_send_a_simple_message(): void
     {
-        // Arrange
-        $mockHttpClient = Mockery::mock(HttpClientService::class);
-        $mockHttpClient->shouldReceive('connectViaGet')
-            ->once()
-            ->andReturn(['status' => 10]); // Simulate unsuccessful response
+        $mockHttpClient = $this->createMock(HttpClientService::class);
+        $mockHttpClient->expects($this->once())->method('connectViaPost')
+            ->willReturn(['status' => 10]);
 
-        $smsir = new Smsir('test_username', 'test_line', 'test_token');
+        $smsir = new Smsir('test_username', '30001234', 'test_token');
         $smsir->setHttpClient($mockHttpClient);
 
-        // Act
         $response = $smsir->sendSimpleMessage('1234567890', 'Test message');
-        $responseData = json_decode($response->getContent(), true);
+        $responseData = $response->getData(true);
 
-        // Assert
-        $this->assertJson($response->getContent());
+        $this->assertJson($this->responseBody($response));
         $this->assertFalse($responseData['success']);
-        $this->assertNotEquals(200, $response->status());
+        $this->assertSame(400, $response->status());
     }
 
-    /**
-     * @test
-     */
-    public function it_sends_a_pattern_message_successfully()
+    public function test_sends_a_pattern_message_successfully(): void
     {
-        // Arrange
-        $mockHttpClient = Mockery::mock(HttpClientService::class);
-        $mockHttpClient->shouldReceive('connectViaPost')
-            ->once()
-            ->andReturn(['status' => 1]); // Simulate a successful response
+        $mockHttpClient = $this->createMock(HttpClientService::class);
+        $mockHttpClient->expects($this->once())->method('connectViaPost')
+            ->willReturn(['status' => 1]);
 
         $parameters = ['name' => 'John Doe'];
-        $smsir = new Smsir('test_username', 'test_line', 'test_token');
+        $smsir = new Smsir('test_username', '30001234', 'test_token');
         $smsir->setHttpClient($mockHttpClient);
 
-        // Act
         $response = $smsir->sendPatternMessage('1234567890', '13334', $parameters);
-        $responseData = json_decode($response->getContent(), true);
+        $responseData = $response->getData(true);
 
-        // Assert
-        $this->assertJson($response->getContent());
+        $this->assertJson($this->responseBody($response));
         $this->assertTrue($responseData['success']);
-        $this->assertEquals(200, $response->status());
+        $this->assertSame(200, $response->status());
     }
 
-    /**
-     * @test
-     */
-    public function it_fails_to_send_a_pattern_message()
+    public function test_fails_to_send_a_pattern_message(): void
     {
-        // Arrange
-        $mockHttpClient = Mockery::mock(HttpClientService::class);
-        $mockHttpClient->shouldReceive('connectViaPost')
-            ->once()
-            ->andReturn(['status' => 10]); // Simulate unsuccessful response
+        $mockHttpClient = $this->createMock(HttpClientService::class);
+        $mockHttpClient->expects($this->once())->method('connectViaPost')
+            ->willReturn(['status' => 10]);
 
         $parameters = ['name' => 'John Doe'];
-        $smsir = new Smsir('test_username', 'test_line', 'test_token');
+        $smsir = new Smsir('test_username', '30001234', 'test_token');
         $smsir->setHttpClient($mockHttpClient);
 
-        // Act
         $response = $smsir->sendPatternMessage('1234567890', '13334', $parameters);
-        $responseData = json_decode($response->getContent(), true);
+        $responseData = $response->getData(true);
 
-        // Assert
-        $this->assertJson($response->getContent());
+        $this->assertJson($this->responseBody($response));
         $this->assertFalse($responseData['success']);
-        $this->assertNotEquals(200, $response->status());
+        $this->assertSame(400, $response->status());
     }
 
-    /**
-     * @test
-     */
-    public function it_sets_parameters_correctly()
+    public function test_posts_verify_parameters_and_token_without_query_string(): void
     {
-        $smsir = new Smsir('test_username', 'test_line', 'test_token');
+        Http::fake(['*' => Http::response(['status' => 1, 'data' => ['messageId' => 42]])]);
+        $gateway = new Smsir('user', '30001234', 'token');
+        $response = $gateway->sendPatternMessage('09121111111', 13334, ['name' => 'Sam', 'code' => '0123']);
 
-        $reflection = new \ReflectionClass($smsir);
-        $method = $reflection->getMethod('setParameters');
-        $method->setAccessible(true);
-
-        $parameters = ['name' => 'John Doe', 'code' => '1234'];
-        $expected = [
-            ['Name' => 'name', 'Value' => 'John Doe'],
-            ['Name' => 'code', 'Value' => '1234'],
-        ];
-
-        $result = $method->invokeArgs($smsir, [$parameters]);
-
-        $this->assertEquals($expected, $result);
+        $this->assertSame([42], $response->getData(true)['message_ids']);
+        Http::assertSentCount(1);
+        Http::assertSent(function (Request $request) {
+            return $request->method() === 'POST'
+                && $request->url() === 'https://api.sms.ir/v1/send/verify'
+                && $request->hasHeader('X-API-KEY', 'token')
+                && $request->data() === [
+                    'Parameters' => [
+                        ['Name' => 'name', 'Value' => 'Sam'],
+                        ['Name' => 'code', 'Value' => '0123'],
+                    ],
+                    'Mobile' => '09121111111',
+                    'TemplateId' => 13334,
+                ];
+        });
     }
 }

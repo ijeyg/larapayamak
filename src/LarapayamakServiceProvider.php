@@ -37,12 +37,7 @@ class LarapayamakServiceProvider extends PackageServiceProvider
         });
 
         $this->app->singleton(SmsService::class, function ($app) {
-            $gatewayManager = $app->make(GatewayManager::class);
-
-            return new SmsService(
-                $gatewayManager->gateway(),
-                $gatewayManager
-            );
+            return new SmsService(null, $app->make(GatewayManager::class));
         });
 
         $this->app->singleton('larapayamak', function ($app) {

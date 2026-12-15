@@ -3,6 +3,8 @@
 // config for ijeyg/Larapayamak
 return [
     'default' => env('SMS_GATEWAY', 'smsir'),
+    'connect_timeout' => env('SMS_CONNECT_TIMEOUT', 10),
+    'timeout' => env('SMS_TIMEOUT', 30),
     'gateways' => [
         'smsir' => [
             'username' => env('SMSIR_USERNAME', ''),
@@ -20,17 +22,18 @@ return [
             'line' => env('MELIPAYAMAK_LINE', ''),
         ],
         'farazsms' => [
-            'username' => env('FARAZSMS_USERNAME', ''),
-            'password' => env('FARAZSMS_PASSWORD', ''),
+            'api_key' => env('FARAZSMS_API_KEY', ''),
             'line' => env('FARAZSMS_LINE', ''),
         ],
         'niksms' => [
             'username' => env('NIKSMS_USERNAME', ''),
             'password' => env('NIKSMS_PASSWORD', ''),
             'line' => env('NIKSMS_LINE', ''),
+            'patterns' => [],
         ],
         'payamresan' => [
             'api_token' => env('PAYAMRESAN_APITOKEN', ''),
+            'line' => env('PAYAMRESAN_LINE', 0),
         ],
     ],
 ];

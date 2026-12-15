@@ -5,99 +5,85 @@ namespace Ijeyg\Larapayamak\Tests\Unit\Gateways;
 use Ijeyg\Larapayamak\Gateways\NikSms;
 use Ijeyg\Larapayamak\Services\HttpClientService;
 use Ijeyg\Larapayamak\Tests\TestCase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
-use Mockery;
+use Illuminate\Support\Facades\Http;
 
 class NikSmsTest extends TestCase
 {
-    public function getEnvironmentSetUp($app)
+    public function test_sends_a_simple_message_successfully(): void
     {
-        // Correct configuration
-        $app['config']->set('larapayamak', [
-            'default' => 'niksms',
-            'gateways' => [
-                'smsir' => [
-                    'username' => '',
-                    'token' => '',
-                    'line' => '',
-                ],
-            ],
-        ]);
-    }
+        $mockHttpClient = $this->createMock(HttpClientService::class);
+        $mockHttpClient->expects($this->once())->method('connectViaPost')
+            ->willReturn(['status' => 'ok']);
 
-    protected function tearDown(): void
-    {
-        Mockery::close(); // Ensure Mockery resources are properly released after each test
-    }
+        $gateway = new NikSms('test_username', 'test_line', 'test_password');
+        $gateway->setHttpClient($mockHttpClient);
 
-    /** @test */
-    public function it_sends_a_simple_message_successfully()
-    {
-        // Arrange
-        $mockHttpClient = Mockery::mock(HttpClientService::class);
-        $mockHttpClient->shouldReceive('connectViaPost')
-            ->once()
-            ->andReturn(['status' => 'ok']);
+        $response = $gateway->sendSimpleMessage('1234567890', 'Test message');
 
-        $smsir = new NikSms('test_username', 'test_line', 'test_password');
-        $smsir->setHttpClient($mockHttpClient);
-
-        // Act
-        $response = $smsir->sendSimpleMessage('1234567890', 'Test message');
-
-        // Assert
-        $responseData = json_decode($response->getContent(), true);
+        $responseData = $response->getData(true);
         $this->assertInstanceOf(JsonResponse::class, $response);
-        $this->assertJson($response->getContent());
+        $this->assertJson($this->responseBody($response));
         $this->assertTrue($responseData['success']);
-        $this->assertEquals(Response::HTTP_OK, $response->status());
+        $this->assertSame(Response::HTTP_OK, $response->status());
     }
 
-    /** @test */
-    public function it_fails_to_send_a_simple_message()
+    public function test_fails_to_send_a_simple_message(): void
     {
-        // Arrange
-        $mockHttpClient = Mockery::mock(HttpClientService::class);
-        $mockHttpClient->shouldReceive('connectViaPost')
-            ->once()
-            ->andReturn(['status' => 'error', 'error' => 'Invalid credentials']);
+        $mockHttpClient = $this->createMock(HttpClientService::class);
+        $mockHttpClient->expects($this->once())->method('connectViaPost')
+            ->willReturn(['status' => 'error', 'error' => 'Invalid credentials']);
 
-        $smsir = new NikSms('test_username', 'test_line', 'test_password');
-        $smsir->setHttpClient($mockHttpClient);
+        $gateway = new NikSms('test_username', 'test_line', 'test_password');
+        $gateway->setHttpClient($mockHttpClient);
 
-        // Act
-        $response = $smsir->sendSimpleMessage('1234567890', 'Test message');
+        $response = $gateway->sendSimpleMessage('1234567890', 'Test message');
 
-        // Assert
-        $responseData = json_decode($response->getContent(), true);
+        $responseData = $response->getData(true);
         $this->assertInstanceOf(JsonResponse::class, $response);
-        $this->assertJson($response->getContent());
+        $this->assertJson($this->responseBody($response));
         $this->assertFalse($responseData['success']);
-        $this->assertEquals(Response::HTTP_BAD_REQUEST, $response->status());
+        $this->assertSame(Response::HTTP_BAD_REQUEST, $response->status());
     }
 
-    /** @test */
-    public function it_handles_exceptions_properly()
+    public function test_handles_exceptions_properly(): void
     {
-        // Arrange
-        $mockHttpClient = Mockery::mock(HttpClientService::class);
-        $mockHttpClient->shouldReceive('connectViaPost')
-            ->once()
-            ->andThrow(new \Exception('Connection timeout'));
+        $mockHttpClient = $this->createMock(HttpClientService::class);
+        $mockHttpClient->expects($this->once())->method('connectViaPost')
+            ->willThrowException(new \Exception('Connection timeout'));
 
-        $smsir = new NikSms('test_username', 'test_line', 'test_password');
-        $smsir->setHttpClient($mockHttpClient);
+        $gateway = new NikSms('test_username', 'test_line', 'test_password');
+        $gateway->setHttpClient($mockHttpClient);
 
-        // Act
-        $response = $smsir->sendSimpleMessage('1234567890', 'Test message');
+        $response = $gateway->sendSimpleMessage('1234567890', 'Test message');
 
-        // Assert
-        $responseData = json_decode($response->getContent(), true);
+        $responseData = $response->getData(true);
         $this->assertInstanceOf(JsonResponse::class, $response);
-        $this->assertJson($response->getContent());
+        $this->assertJson($this->responseBody($response));
         $this->assertFalse($responseData['success']);
-        $this->assertEquals('Connection timeout', $responseData['message']);
-        $this->assertEquals(Response::HTTP_INTERNAL_SERVER_ERROR, $response->status());
+        $this->assertSame('Could not contact SMS gateway.', $responseData['message']);
+        $this->assertSame(Response::HTTP_INTERNAL_SERVER_ERROR, $response->status());
+    }
+
+    public function test_group_sms_sends_the_expected_payload_once(): void
+    {
+        Http::fake(['*' => Http::response(['Status' => 1, 'NikIds' => [12, 13]])]);
+        $gateway = new NikSms('user', '30001234', 'password');
+        $response = $gateway->sendSimpleMessage(['09121111111', '09122222222'], 'hello');
+
+        $this->assertSame([12, 13], $response->getData(true)['message_ids']);
+        Http::assertSentCount(1);
+        Http::assertSent(function (Request $request) {
+            return $request->method() === 'POST'
+                && $request->url() === 'https://niksms.com/fa/PublicApi/GroupSms'
+                && $request->hasHeader('Accept', 'application/json')
+                && $request->data() === [
+                    'username' => 'user', 'password' => 'password', 'message' => 'hello',
+                    'numbers' => ['09121111111', '09122222222'], 'senderNumber' => '30001234',
+                    'sendOn' => null, 'yourMessageIds' => null, 'sendType' => 1,
+                ];
+        });
     }
 }
