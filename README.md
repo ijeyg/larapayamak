@@ -137,7 +137,7 @@ If you have published the configuration, merge the new keys from [config/larapay
 
 ### FarazSMS setup and upgrades
 
-The `farazsms` gateway uses the [official FarazSMS API](https://panel.iranpayamak.com/web-service-llms.txt) at `https://api.iranpayamak.com`. Set `FARAZSMS_API_KEY` to a key from your FarazSMS panel and `FARAZSMS_LINE` to your sender line. Use your approved FarazSMS pattern code and its named attributes for template messages.
+The `farazsms` gateway uses the [official FarazSMS API](https://docs.farazsms.com) at `https://api.iranpayamak.com`. Set `FARAZSMS_API_KEY` to a key from your FarazSMS panel and `FARAZSMS_LINE` to your sender line. Use your approved FarazSMS pattern code and its named attributes for template messages.
 
 If you already published `config/larapayamak.php`, replace the `username` and `password` entries under `gateways.farazsms` with `'api_key' => env('FARAZSMS_API_KEY', ''),` and keep `line`. Rebuild cached configuration with `php artisan config:cache` if applicable. The driver ignores old credentials and sends the key only in the `Api-Key` header.
 
@@ -509,7 +509,7 @@ SMS_TIMEOUT=30
 
 ### راه‌اندازی و به‌روزرسانی فراز اس‌ام‌اس
 
-درگاه `farazsms` از [وب‌سرویس رسمی فراز](https://panel.iranpayamak.com/web-service-llms.txt) روی `https://api.iranpayamak.com` استفاده می‌کند. در پنل فراز از بخش «خدمات و وب‌سرویس» و «لیست کلیدهای دسترسی» کلید بسازید. کلید را در `FARAZSMS_API_KEY` و خط فرستنده را در `FARAZSMS_LINE` قرار دهید. برای ارسال پترنی، کد پترن تأییدشده و نام متغیرهای آن را از پنل فراز بگیرید.
+درگاه `farazsms` از [وب‌سرویس رسمی فراز](https://docs.farazsms.com) روی `https://api.iranpayamak.com` استفاده می‌کند. در پنل فراز از بخش «خدمات و وب‌سرویس» و «لیست کلیدهای دسترسی» کلید بسازید. کلید را در `FARAZSMS_API_KEY` و خط فرستنده را در `FARAZSMS_LINE` قرار دهید. برای ارسال پترنی، کد پترن تأییدشده و نام متغیرهای آن را از پنل فراز بگیرید.
 
 اگر قبلاً فایل `config/larapayamak.php` را منتشر کرده‌اید، در بخش `gateways.farazsms` به‌جای `username` و `password` عبارت `'api_key' => env('FARAZSMS_API_KEY', ''),` را بگذارید و `line` را نگه دارید. اگر تنظیمات کش شده‌اند، `php artisan config:cache` را اجرا کنید. درایور اطلاعات ورود قبلی را نادیده می‌گیرد و کلید را فقط در هدر `Api-Key` می‌فرستد.
 
